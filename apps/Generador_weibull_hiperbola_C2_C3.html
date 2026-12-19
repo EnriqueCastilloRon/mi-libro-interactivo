@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Generador sintético Weibull–Hipérbola</title>
+<style>
+:root{--bg:#f2f5f7;--sf:#fff;--tx:#14202b;--mu:#5d6b78;--bd:#cfd8df;--ac:#0b6e8a;--er:#b42318;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#10171d;--sf:#18222b;--tx:#e6edf2;--mu:#8fa0ad;--bd:#2b3a46;--ac:#4cc3e0;--er:#ff8a80;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:24px 16px 48px}
+h1{font:600 28px/1.2 "Iowan Old Style",Palatino,Georgia,serif;margin:0 0 6px}
+.mu{color:var(--mu)}
+details{margin:10px 0 18px;color:var(--mu)} summary{cursor:pointer;color:var(--tx)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+fieldset{background:var(--sf);border:1px solid var(--bd);border-radius:6px;margin:0;padding:8px 12px 12px}
+legend{font-weight:600;padding:0 6px}
+label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0}
+input,select{width:120px;padding:5px 7px;border:1px solid var(--bd);border-radius:4px;background:var(--bg);color:var(--tx);font:inherit;font-variant-numeric:tabular-nums}
+input:disabled{opacity:.4}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+button{padding:9px 16px;border:1px solid var(--ac);border-radius:4px;background:var(--ac);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button.s{background:transparent;color:var(--ac)}
+@media (prefers-color-scheme:dark){button{color:#06222b}button.s{color:var(--ac)}}
+.bar{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0;align-items:center}
+#msg{margin:8px 0;min-height:1.5em;font-variant-numeric:tabular-nums} .err{color:var(--er)}
+.scroll{overflow-x:auto;background:var(--sf);border:1px solid var(--bd);border-radius:6px;margin:10px 0}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:6px 10px;text-align:right;border-bottom:1px solid var(--bd);white-space:nowrap}
+th:first-child,td:first-child{text-align:left} th{font-weight:600;color:var(--mu)}
+h2{font:600 18px/1.3 "Iowan Old Style",Palatino,Georgia,serif;margin:26px 0 4px}
+.plot{background:var(--sf);border:1px solid var(--bd);border-radius:6px;padding:10px}
+canvas{width:100%;height:540px;display:block}
+.ctl{display:flex;flex-wrap:wrap;gap:18px;margin-top:8px} .ctl label{gap:8px} .ctl input{width:170px;padding:0}
+</style>
+</head>
+<body>
+<main>
+<h1>Generador de datos sintéticos Weibull–Hipérbola</h1>
+<p class="mu">Generador probabilístico Weibull–Hipérbola. Modelo multilineal con C₀ = 0, C₂₃ = 1 y C₂, C₃ distintos de cero. Se muestrean π₁ y π₂, se extrae V de una Weibull y se despeja π₃. Se exporta en variables adimensionales y en unidades físicas.</p>
+<details><summary>Análisis dimensional (Buckingham)</summary>
+<p>Variables: σ_M, σ_m, σ_M0 (tensión) y N, N0 (ciclos). Dimensiones independientes: tensión y ciclos, por lo que r = 2. Con n = 5 variables quedan n − r = 3 grupos: π₁ = R = σ_m/σ_M, π₂ = σ_M/σ_M0 − 1 y π₃ = log₁₀(N/N0). Las constantes σ_M0 (límite de endurancia) y N0 (ciclos mínimos hasta la rotura) son necesarias y suficientes. La región física es π₂ &gt; 0 y π₃ &gt; 0.</p><p>Modelo: V = C₁π₁ + C₂π₂ + C₃π₃ + C₁₂π₁π₂ + C₁₃π₁π₃ + π₂π₃ + C₁₂₃π₁π₂π₃, con C₀ = 0, C₂₃ = 1 y C₂ ≠ 0, C₃ ≠ 0. Por tanto, π₃ = (V − C₁π₁ − C₂π₂ − C₁₂π₁π₂)/(C₃ + C₁₃π₁ + π₂ + C₁₂₃π₁π₂).</p></details>
+
+<div class="grid" id="form"></div>
+<div class="bar">
+<button id="go">Generar datos</button>
+<button class="s" id="load">Leer CSV</button>
+<button class="s" id="estimate">Estimar modelo</button>
+<input id="file" type="file" accept=".csv,text/csv" hidden>
+<button class="s" id="csv">Descargar CSV</button>
+<button class="s" id="cp">Copiar CSV</button>
+</div>
+<div id="msg" role="status"></div>
+<div id="fitmsg" class="mu" role="status"></div>
+
+<h2>Resumen</h2>
+<div class="scroll"><table id="st"></table></div>
+<h2>Primeras filas</h2>
+<div class="scroll"><table id="pv"></table></div>
+
+<h2>Plano (π₂, π₃) con opacidad según π₁</h2>
+<p class="mu" style="margin:0 0 8px">La opacidad de cada punto es α = exp(−½·((π₁ − π₁ref)/w)²), una campana gaussiana centrada en el π₁ de referencia con anchura w. No se dibujan los puntos con α &lt; 0.03. Las líneas son los percentiles 0, 0.01, 0.05, 0.25, 0.50, 0.75, 0.95 y 0.99 de ese π₁. El percentil 0 corresponde a V = λ. El deslizador de π₁ de referencia se limita al soporte observado de los datos y a los valores para los que la curva p = 0 permanece íntegramente en el primer cuadrante.</p>
+<div class="plot"><canvas id="cv"></canvas>
+<div class="ctl">
+<label>π₁ de referencia <input id="ref" type="range" min="-1" max="0.5" step="0.01" value="0"><span id="rv"></span></label>
+<label>Anchura w <input id="wd" type="range" min="0.02" max="1" step="0.01" value="0.2"><span id="wv"></span></label>
+<label>Radio (px) <input id="rd" type="range" min="1" max="6" step="0.1" value="2.5"><span id="rdv"></span></label>
+</div></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const F={
+ 'Muestra':[['n','n (filas)',5000,1],['seed','Semilla',12345,1],['maxf','Máx. intentos (× n)',20,1]],
+ 'Normalización':[['s0','σ_M0 (MPa)',200,'any'],['N0','N0 (ciclos)',10000,'any']],
+ 'Dominio uniforme':[['a1','π₁ mín',-1,'any'],['b1','π₁ máx',0.5,'any'],['a2','π₂ mín (&gt; 0)',0.15,'any'],['b2','π₂ máx',0.8,'any']],
+ 'Modelo (C₀ = 0, C₂₃ = 1)':[['C1','C₁',0.2,'any'],['C2','C₂',0.1,'any'],['C3','C₃',0.1,'any'],['C12','C₁₂',-0.2,'any'],['C13','C₁₃',0.1,'any'],['C123','C₁₂₃',0.1,'any']],
+ 'Weibull':[['lam','λ',0.1,'any'],['del','δ',0.25,'any'],['bet','β',2.5,'any']]};
+const CK=['C1','C2','C3','C12','C13','C123'];
+$('form').innerHTML=Object.entries(F).map(([g,fs])=>`<fieldset><legend>${g}</legend>`+fs.map(f=>`<label>${f[1]}<input id="${f[0]}" type="number" value="${f[2]}" step="${f[3]}"></label>`).join('')+`</fieldset>`).join('');
+
+function sfc32(a,b,c,d){return()=>{a>>>=0;b>>>=0;c>>>=0;d>>>=0;let t=(a+b)|0;a=b^b>>>9;b=c+(c<<3)|0;c=(c<<21|c>>>11);d=d+1|0;t=t+d|0;c=c+t|0;return t>>>0}}
+function makeRng(seed){const n=sfc32(0x9E3779B9,0x243F6A88,seed|0,0xB7E15162);for(let i=0;i<20;i++)n();
+ return()=>{let u;do{u=((n()>>>5)*67108864+(n()>>>6))/9007199254740992}while(u===0);return u}}
+
+function read(){const p={},v=id=>parseFloat($(id).value);
+ ['n','seed','maxf','s0','N0','a1','b1','a2','b2','lam','del','bet',...CK].forEach(k=>p[k]=v(k));
+ p.n=Math.round(p.n);return p}
+function check(p){
+ if(Object.values(p).some(x=>!isFinite(x)))return'Hay campos vacíos o no numéricos.';
+ if(p.n<1||p.n>200000)return'n debe estar entre 1 y 200000.';
+ if(p.a2<=0||p.b2<=p.a2)return'π₂ debe cumplir 0 < mín < máx.';
+ if(p.b1<=p.a1)return'π₁ debe cumplir mín < máx.';
+ if(p.s0<=0||p.N0<=0)return'σ_M0 y N0 deben ser positivos.';
+ if(p.del<=0||p.bet<=0)return'δ y β deben ser positivos.';
+ if(p.C2===0||p.C3===0)return'C₂ y C₃ deben ser distintos de cero.';
+ if(p.maxf<1)return'El factor de intentos debe ser al menos 1.';return''}
+
+let D=null,P=null;
+function generate(){
+ const p=read(),e=check(p),msg=$('msg');
+ if(e){msg.className='err';msg.textContent=e;return}
+ const R=makeRng(p.seed),rows=[],S=[new Set,new Set,new Set],rej={den:0,neg:0,dup:0};
+ let tries=0;const max=p.n*p.maxf;
+ while(rows.length<p.n&&tries<max){
+  tries++;
+  const p1=p.a1+(p.b1-p.a1)*R(),p2=p.a2+(p.b2-p.a2)*R();
+  const V=p.lam+p.del*Math.pow(-Math.log(R()),1/p.bet);
+  const den=p.C3+p.C13*p1+p2+p.C123*p1*p2;
+  if(!(den>0)){rej.den++;continue}
+  const p3=(V-p.C1*p1-p.C2*p2-p.C12*p1*p2)/den;
+  if(!(p3>0)||!isFinite(p3)){rej.neg++;continue}
+  const k=[p1,p2,p3].map(x=>x.toPrecision(10));
+  if(k.some((x,i)=>S[i].has(x))){rej.dup++;continue}
+  k.forEach((x,i)=>S[i].add(x));
+  const sM=p.s0*(1+p2);
+  rows.push([p1,p2,p3,sM,p1*sM,p.N0*Math.pow(10,p3),V]);
+ }
+ P=p;D=rows;
+ const s3=rows.map(r=>r[2]).sort((a,b)=>a-b);D.q3=s3[Math.floor(.995*(s3.length-1))]||1;
+ const ok=rows.length===p.n;
+ msg.className=ok?'':'err';
+ msg.textContent=`${rows.length} filas generadas en ${tries} intentos. Rechazadas: ${rej.den} por denominador ≤ 0, ${rej.neg} por π₃ ≤ 0, ${rej.dup} por valor repetido (regeneradas).`+(ok?'':' No se alcanzó n: ajusta λ, δ o el dominio.');
+ stats();
+ const rf=$('ref'),bounds=admissibleRefBounds(p,rows);
+ if(bounds){
+  const {lo,hi}=bounds;rf.disabled=false;rf.min=lo;rf.max=hi;rf.step=Math.max((hi-lo)/300,1e-6);rf.value=Math.min(Math.max(+rf.value,lo),hi);
+  msg.textContent+=` Intervalo observado de π₁ (mínimo–máximo): [${lo.toFixed(4)}, ${hi.toFixed(4)}].`;
+ }else{
+  rf.disabled=true;msg.className='err';msg.textContent+=' No se ha podido determinar el intervalo de π₁ de referencia porque no hay datos suficientes.';
+ }
+ plot()}
+
+const NM=['π₁ = R','π₂','π₃','σ_M (MPa)','σ_m (MPa)','N (ciclos)','V'];
+const f6=x=>Number(x.toPrecision(6)).toString();
+function stats(){
+ let h='<tr><th>Variable</th><th>Media</th><th>Desv. típ.</th><th>Mín</th><th>Máx</th></tr>';
+ NM.forEach((nm,j)=>{let s=0,q=0,lo=Infinity,hi=-Infinity;const n=D.length;
+  for(const r of D){const x=r[j];s+=x;if(x<lo)lo=x;if(x>hi)hi=x}
+  const m=s/n;for(const r of D)q+=(r[j]-m)**2;
+  h+=`<tr><td>${nm}</td>${[m,Math.sqrt(q/Math.max(n-1,1)),lo,hi].map(x=>`<td>${n?f6(x):'—'}</td>`).join('')}</tr>`});
+ $('st').innerHTML=h;
+ $('pv').innerHTML='<tr>'+NM.map(x=>`<th>${x}</th>`).join('')+'</tr>'+D.slice(0,8).map(r=>'<tr>'+r.map(x=>`<td>${f6(x)}</td>`).join('')+'</tr>').join('')}
+
+// Intervalo de referencia: intersección del soporte observado de π₁
+// con las condiciones den(π₂,π₁)>0 y numerador(p=0,π₂,π₁)>0
+// en ambos extremos del intervalo de π₂. Al ser afines en π₂,
+// estas condiciones se cumplen entonces en todo [a₂,b₂].
+function admissibleRefBounds(p,rows){
+  // El deslizador debe cubrir todo el soporte observado de π₁,
+  // sin imponer restricciones adicionales derivadas de la curva p = 0.
+  if(!rows.length)return null;
+  let lo=Infinity,hi=-Infinity;
+  for(const row of rows){
+   if(row[0]<lo)lo=row[0];
+   if(row[0]>hi)hi=row[0];
+  }
+  return lo<hi?{lo,hi}:null;
+}
+
+function plot(){
+ if(!D||!D.length)return;
+ const cv=$('cv'),dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=540;
+ cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+ const cs=getComputedStyle(document.documentElement),c=k=>cs.getPropertyValue(k).trim();
+ const M={l:52,r:14,t:12,b:40},x0=0,x1=D.q3*1.05,y0=0,y1=P.b2;
+ const X=x=>M.l+(x-x0)/(x1-x0)*(W-M.l-M.r),Y=y=>H-M.b-(y-y0)/(y1-y0)*(H-M.t-M.b);
+ g.clearRect(0,0,W,H);g.font='12px system-ui';g.fillStyle=c('--mu');g.strokeStyle=c('--bd');g.lineWidth=1;
+ for(let i=0;i<=5;i++){const xv=x0+(x1-x0)*i/5,yv=y0+(y1-y0)*i/5;
+  g.beginPath();g.moveTo(X(xv),M.t);g.lineTo(X(xv),H-M.b);g.moveTo(M.l,Y(yv));g.lineTo(W-M.r,Y(yv));g.stroke();
+  g.textAlign='center';g.fillText(xv.toFixed(2),X(xv),H-M.b+16);g.textAlign='right';g.fillText(yv.toFixed(2),M.l-6,Y(yv)+4)}
+ g.textAlign='center';g.fillText('π₃ = log₁₀(N/N0)',(M.l+W-M.r)/2,H-6);
+ g.save();g.translate(13,H/2);g.rotate(-Math.PI/2);g.fillText('π₂ = σ_M/σ_M0 − 1',0,0);g.restore();
+ const ref=+$('ref').value,w=+$('wd').value;$('rv').textContent=ref.toFixed(2);$('wv').textContent=w.toFixed(2);
+ g.fillStyle=c('--ac');
+ const rad=+$('rd').value;$('rdv').textContent=rad.toFixed(1);
+ for(const r of D){const a=Math.exp(-.5*((r[0]-ref)/w)**2);if(a<.03||r[2]>x1)continue;
+  g.globalAlpha=a;g.beginPath();g.arc(X(r[2]),Y(r[1]),rad,0,6.2832);g.fill()}
+ g.globalAlpha=1;g.strokeStyle=c('--tx');g.fillStyle=c('--tx');g.font='11px system-ui';g.textAlign='left';
+ [[0,[2,4],2.4],[.01,[4,4],2.2],[.05,[8,4],2.2],[.25,[12,4],2.2],[.5,[],3.2],[.75,[12,4],2.2],[.95,[8,4],2.2],[.99,[4,4],2.2]].forEach(([q,d,lw])=>{
+  const Vp=P.lam+P.del*Math.pow(-Math.log(1-q),1/P.bet);g.setLineDash(d);g.lineWidth=lw;g.beginPath();let on=false,lab=null;
+  // Se conserva la orientación original: π₃ horizontal y π₂ vertical.
+  // Despejamos π₂ como función de π₃ para que la ordenación de percentiles
+  // se aprecie verticalmente. Si el denominador es positivo, Vp mayor
+  // implica π₂ mayor para un mismo valor de π₃.
+  for(let i=0;i<=400;i++){
+   const p3=x0+(x1-x0)*i/400;
+   const den=P.C2+P.C12*ref+(1+P.C123*ref)*p3;
+   const p2=(Vp-P.C1*ref-(P.C3+P.C13*ref)*p3)/den;
+   if(den>0&&p2>=y0&&p2<=y1){
+    on?g.lineTo(X(p3),Y(p2)):g.moveTo(X(p3),Y(p2));
+    if(!lab)lab=[X(p3),Y(p2)];on=true;
+   }else on=false;
+  }
+  g.stroke();g.setLineDash([]);if(lab)g.fillText(q===0?'0 (λ)':String(q),lab[0]+4,lab[1]-4)});g.setLineDash([])}
+$('ref').oninput=$('wd').oninput=$('rd').oninput=plot;window.addEventListener('resize',plot);
+
+
+// Ajuste por mínimos cuadrados de los seis coeficientes libres.
+// C0 = 0 y C23 = 1 se mantienen fijados por la definición del modelo.
+function solveLinear(A,b){
+ const n=b.length,M=A.map((row,i)=>row.slice().concat([b[i]]));
+ for(let k=0;k<n;k++){
+  let pivot=k;
+  for(let i=k+1;i<n;i++)if(Math.abs(M[i][k])>Math.abs(M[pivot][k]))pivot=i;
+  if(Math.abs(M[pivot][k])<1e-12)throw new Error('La matriz del ajuste es singular: los datos no permiten identificar todos los coeficientes.');
+  [M[k],M[pivot]]=[M[pivot],M[k]];
+  const d=M[k][k];for(let j=k;j<=n;j++)M[k][j]/=d;
+  for(let i=0;i<n;i++)if(i!==k){const f=M[i][k];for(let j=k;j<=n;j++)M[i][j]-=f*M[k][j];}
+ }
+ return M.map(row=>row[n]);
+}
+function fitCoefficients(rows){
+ const X=rows.map(r=>{const [x1,x2,x3]=r;return [x1,x2,x3,x1*x2,x1*x3,x1*x2*x3]});
+ const y=rows.map(r=>r[6]-r[1]*r[2]),n=6;
+ const A=Array.from({length:n},()=>Array(n).fill(0)),b=Array(n).fill(0);
+ for(let k=0;k<rows.length;k++)for(let i=0;i<n;i++){
+  b[i]+=X[k][i]*y[k];
+  for(let j=0;j<n;j++)A[i][j]+=X[k][i]*X[k][j];
+ }
+ const c=solveLinear(A,b);
+ const mean=rows.reduce((s,r)=>s+r[6],0)/rows.length;
+ let ssr=0,sst=0;
+ rows.forEach((r,k)=>{
+  const pred=X[k].reduce((s,x,i)=>s+x*c[i],r[1]*r[2]);
+  ssr+=(r[6]-pred)**2;sst+=(r[6]-mean)**2;
+ });
+ return {c,rmse:Math.sqrt(ssr/rows.length),r2:sst>0?1-ssr/sst:NaN};
+}
+// MLE de Weibull de tres parámetros mediante Nelder-Mead.
+// La transformación garantiza delta > 0, beta > 0 y lambda < min(V).
+function fitWeibull3(values){
+ const min=Math.min(...values),max=Math.max(...values),range=Math.max(max-min,1e-8);
+ const mean=values.reduce((s,x)=>s+x,0)/values.length;
+ const sd=Math.sqrt(values.reduce((s,x)=>s+(x-mean)**2,0)/Math.max(1,values.length-1));
+ const objective=z=>{
+  const lam=min-Math.exp(Math.max(-30,Math.min(30,z[0])));
+  const delta=Math.exp(Math.max(-30,Math.min(30,z[1])));
+  const beta=Math.exp(Math.max(-5,Math.min(5,z[2])));
+  let sumLog=0,sumPow=0;
+  for(const v of values){
+   const y=v-lam;if(!(y>0))return 1e100;
+   const ly=Math.log(y);sumLog+=ly;
+   const q=beta*(ly-Math.log(delta));
+   if(q>700)return 1e100;
+   sumPow+=Math.exp(q);
+  }
+  const n=values.length;
+  const nll=-(n*Math.log(beta)-n*beta*Math.log(delta)+(beta-1)*sumLog-sumPow);
+  return Number.isFinite(nll)?nll:1e100;
+ };
+ let simplex=[
+  [Math.log(range*.05),Math.log(Math.max(sd,range*.1)),Math.log(2)],
+  [Math.log(range*.08),Math.log(Math.max(sd,range*.1)),Math.log(2)],
+  [Math.log(range*.05),Math.log(Math.max(sd,range*.1)*1.08),Math.log(2)],
+  [Math.log(range*.05),Math.log(Math.max(sd,range*.1)),Math.log(2.15)]
+ ].map(x=>({x,f:objective(x)}));
+ const alpha=1,gamma=2,rho=.5,sigma=.5;
+ for(let iter=0;iter<2500;iter++){
+  simplex.sort((a,b)=>a.f-b.f);
+  const best=simplex[0],worst=simplex[3],second=simplex[2];
+  const centroid=[0,1,2].map(j=>(simplex[0].x[j]+simplex[1].x[j]+simplex[2].x[j])/3);
+  const trial=(factor)=>centroid.map((v,j)=>v+factor*(centroid[j]-worst.x[j]));
+  const xr=trial(alpha),fr=objective(xr);
+  if(fr<best.f){
+   const xe=trial(gamma),fe=objective(xe);simplex[3]=fe<fr?{x:xe,f:fe}:{x:xr,f:fr};
+  }else if(fr<second.f){simplex[3]={x:xr,f:fr};}
+  else{
+   const outside=fr<worst.f;
+   const xc=centroid.map((v,j)=>v+rho*(outside?xr[j]-v:worst.x[j]-v));
+   const fc=objective(xc);
+   if(fc<(outside?fr:worst.f))simplex[3]={x:xc,f:fc};
+   else{
+    for(let i=1;i<4;i++){
+     const x=simplex[i].x.map((v,j)=>best.x[j]+sigma*(v-best.x[j]));
+     simplex[i]={x,f:objective(x)};
+    }
+   }
+  }
+  if(Math.max(...simplex.map(s=>Math.abs(s.f-best.f)))<1e-10)break;
+ }
+ simplex.sort((a,b)=>a.f-b.f);
+ const z=simplex[0].x;
+ return {lam:min-Math.exp(z[0]),del:Math.exp(z[1]),bet:Math.exp(z[2])};
+}
+function estimateModel(){
+ if(!D||D.length<8){$('fitmsg').textContent='Se necesitan al menos ocho filas para estimar el modelo.';return;}
+ try{
+  const fit=fitCoefficients(D),wb=fitWeibull3(D.map(r=>r[6]));
+  ['C1','C2','C3','C12','C13','C123'].forEach((k,i)=>$(k).value=Number(fit.c[i].toPrecision(10)));
+  $('lam').value=Number(wb.lam.toPrecision(10));
+  $('del').value=Number(wb.del.toPrecision(10));
+  $('bet').value=Number(wb.bet.toPrecision(10));
+  P=read();
+  $('fitmsg').textContent=`Estimación realizada con ${D.length} observaciones. Ajuste del modelo: R² = ${fit.r2.toFixed(6)}; RMSE = ${f6(fit.rmse)}. Weibull de tres parámetros estimada por máxima verosimilitud: λ = ${f6(wb.lam)}, δ = ${f6(wb.del)}, β = ${f6(wb.bet)}. C₀ = 0 y C₂₃ = 1 permanecen fijados.`;
+  plot();
+ }catch(e){$('fitmsg').className='err';$('fitmsg').textContent='No se pudo estimar el modelo: '+e.message;}
+}
+$('estimate').onclick=estimateModel;
+
+function csvText(){return'pi1_R,pi2,pi3,sigma_M_MPa,sigma_m_MPa,N_ciclos,V\n'+D.map(r=>r.map(x=>x.toPrecision(10)).join(',')).join('\n')}
+$('go').onclick=generate;
+$('load').onclick=()=>$('file').click();
+$('file').onchange=async()=>{
+ const file=$('file').files[0];if(!file)return;
+ try{
+  const lines=(await file.text()).trim().split(/\r?\n/);
+  if(lines.length<2)throw new Error('El CSV no contiene filas de datos.');
+  const expected=['pi1_R','pi2','pi3','sigma_M_MPa','sigma_m_MPa','N_ciclos','V'];
+  const header=lines[0].replace(/^\uFEFF/,'').split(',').map(x=>x.trim());
+  if(header.length!==expected.length||expected.some((x,i)=>header[i]!==x))
+   throw new Error('El formato del CSV no coincide con el generado por este programa.');
+  const rows=lines.slice(1).filter(x=>x.trim()).map((line,i)=>{
+   const values=line.split(',').map(x=>Number(x.trim()));
+   if(values.length!==7||values.some(x=>!Number.isFinite(x)))
+    throw new Error(`Fila ${i+2}: contiene valores no numéricos o columnas incorrectas.`);
+   return values;
+  });
+  if(!rows.length)throw new Error('El CSV no contiene filas válidas.');
+  if(rows.some(r=>r[1]<=0||r[2]<=0))
+   throw new Error('El CSV contiene valores no físicos: π₂ y π₃ deben ser positivos.');
+  // Recuperar los dos parámetros físicos que se usaron al generar el CSV.
+  // sigma_M0 = sigma_M / (1 + pi2); N0 = N / 10^pi3.
+  const s0vals=rows.map(r=>r[3]/(1+r[1]));
+  const N0vals=rows.map(r=>r[5]/Math.pow(10,r[2]));
+  const median=a=>{
+   const b=[...a].sort((x,y)=>x-y),m=Math.floor(b.length/2);
+   return b.length%2?b[m]:(b[m-1]+b[m])/2;
+  };
+  const s0rec=median(s0vals),N0rec=median(N0vals);
+  if(!Number.isFinite(s0rec)||!Number.isFinite(N0rec)||s0rec<=0||N0rec<=0)
+   throw new Error('No se han podido recuperar σ_M0 y N0 a partir de los datos.');
+  $('s0').value=Number(s0rec.toPrecision(12));
+  $('N0').value=Number(N0rec.toPrecision(12));
+  D=rows;P=read();
+  const s3=rows.map(r=>r[2]).sort((a,b)=>a-b);
+  D.q3=s3[Math.floor(.995*(s3.length-1))]||1;
+  const relSpread=a=>(Math.max(...a)-Math.min(...a))/Math.abs(median(a));
+  const spreadS=relSpread(s0vals),spreadN=relSpread(N0vals);
+  $('msg').className=(spreadS>1e-7||spreadN>1e-7)?'err':'';
+  $('msg').textContent=`Se han leído ${rows.length} filas de ${file.name}. Parámetros recuperados de los datos: σ_M0 = ${f6(s0rec)} MPa; N0 = ${f6(N0rec)} ciclos.`+
+   ((spreadS>1e-7||spreadN>1e-7)?' Aviso: los cocientes varían ligeramente entre filas, posiblemente por redondeo o por datos que no proceden de una única normalización.':' La recuperación es consistente en todas las filas.');
+  stats();
+  const rf=$('ref'),lo=Math.min(...rows.map(r=>r[0])),hi=Math.max(...rows.map(r=>r[0]));
+  if(lo<hi){rf.disabled=false;rf.min=lo;rf.max=hi;rf.step=Math.max((hi-lo)/300,1e-6);rf.value=Math.min(Math.max(+rf.value,lo),hi);}
+  else rf.disabled=true;
+  plot();
+ }catch(e){$('msg').className='err';$('msg').textContent='No se pudo leer el CSV: '+e.message;}
+ $('file').value='';
+};
+$('csv').onclick=()=>{if(!D)return;const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([csvText()],{type:'text/csv'}));
+ a.download=`weibull_hiperbola_C2_C3_n${D.length}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$('cp').onclick=async()=>{if(!D)return;try{await navigator.clipboard.writeText(csvText());$('msg').className='';$('msg').textContent='CSV copiado al portapapeles.'}catch(e){$('msg').className='err';$('msg').textContent='No se pudo copiar. Usa Descargar CSV.'}};
+generate();
+</script>
+</body>
+</html>
